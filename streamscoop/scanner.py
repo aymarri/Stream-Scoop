@@ -1,7 +1,7 @@
 """The backup for sites yt-dlp doesn't know: open the page in a hidden browser and note what it plays.
 
 It uses the Edge or Chrome already installed, with a fresh empty profile: no logins, cookies or history. It looks
-like the automated browser it is, and stops at age checks, logins and bot checks instead of working around them.
+like the automated browser it is, and stops at logins and bot checks instead of working around them.
 """
 
 import contextlib
@@ -131,24 +131,18 @@ def is_stream(url: str, mime: str, resource: str) -> bool:
     return resource == "Media" and not path.endswith((".ts", ".m4s")) and mime != "video/mp2t"
 
 
-# Said to the visitor, so that an article about age checks doesn't count as one.
-_AGE_CHECK = re.compile(
-    r"\b(i am|i'm|i’m|are you|you are|you must be|you're|you’re|must be) (at least |over |aged? )*(18|21|eighteen)\b"
-    r"|\b(verify|confirm) (your|my|that you are) (age|over|at least)|\bage[- ]verification (is )?required"
-    r"|\benter your (date of birth|birth ?date|age)\b|\b18\+ only\b|\badults only\b", re.I)
 _BOT_CHECK = re.compile(r"just a moment|attention required|are you (a )?(human|robot)|verify you are human"
                         r"|not a (ro)?bot|unusual traffic", re.I)
 
 _LOOK = """(() => ({
   title: document.querySelector('meta[property="og:title"]')?.content || document.title,
-  rating: [...document.querySelectorAll('meta[name="rating" i]')].map(m => m.content).join(' '),
   text: (document.body?.innerText || '').slice(0, 100000),
   loaded: performance.getEntriesByType('resource').filter(e => !(e.responseStatus >= 400))
     .map(e => [e.name, ['video', 'audio'].includes(e.initiatorType) ? 'Media' : 'Other']),
   password: [...document.querySelectorAll('input[type=password]')].some(e => e.checkVisibility()),
 }))()"""
 
-# Only ever a player's own play button. Nothing here may press "Enter", "I agree" or "I'm over 18".
+# Only ever a player's own play button. Nothing here may press "Enter" or "I agree".
 _PLAY = """(() => {
   for (const v of document.querySelectorAll('video, audio')) { v.muted = true; v.play().catch(() => {}); }
   if ([...document.querySelectorAll('video, audio')].some(v => !v.paused)) return;
@@ -162,8 +156,6 @@ def refusal(status: int, look: dict) -> str:
     text = f"{look.get('title') or ''}\n{look.get('text') or ''}"
     if _BOT_CHECK.search(look.get("title") or "") or (len(text) < 3000 and _BOT_CHECK.search(text)):
         return "This page checks for bots, so it can't be scanned."
-    if re.search(r"rta-5042|adult|mature|restricted", look.get("rating") or "", re.I) or _AGE_CHECK.search(text):
-        return "This page has an age check, so it can't be scanned."
     if status in (401, 407):
         return "This page needs a login, so it can't be scanned."
     if status >= 400:
@@ -300,7 +292,7 @@ def watch_page(url: str, cfg: dict) -> tuple[str, list[Stream]]:
                 if problem := (page.replies.pop(loaded, {}).get("result") or {}).get("errorText"):
                     raise ScoopError(f"The page didn't load ({problem.removeprefix('net::')}).")
                 if page.status and time.monotonic() > next_look:
-                    look = page.look()  # always before playing, so an age check stops everything
+                    look = page.look()  # always before playing, so a refusal stops everything
                     page.play()
                     next_look = time.monotonic() + 2
                 if (page.streams or _embeds(page)) and time.monotonic() - page.changed > QUIET:

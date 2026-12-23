@@ -89,7 +89,7 @@ def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg):
     def look_up(link, cfg, whole):
         seen.append(cfg["cookies_browser"])
         if cfg["cookies_browser"] == "none":
-            raise ScoopError("Sign in to confirm your age")
+            raise ScoopError("Sign in to continue")
         return media.Found("t", [media.Item("u", "t")], False)
     picks = iter(["browser", "firefox"])
     monkeypatch.setattr(media, "look_up", look_up)

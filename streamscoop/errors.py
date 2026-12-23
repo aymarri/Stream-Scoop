@@ -11,8 +11,8 @@ class ScoopError(Exception):
 _HINTS = [
     ("bot", ("not a bot",),
      "The site wants proof you're human. Turn off any VPN, or add your cookies in Settings."),
-    ("login", ("sign in", "log in", "login", "logged-in", "members-only", "members only", "age-restricted",
-               "confirm your age", "private video", "use --cookies"),
+    ("login", ("sign in", "log in", "login", "logged-in", "members-only", "members only",
+               "private video", "use --cookies"),
      "Needs an account. Add your cookies in Settings (a file, or read them from your browser)."),
     ("cookies", ("cookie",),
      "Your cookies could not be used. Close the browser and retry, or export a fresh cookies.txt."),

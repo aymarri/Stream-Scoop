@@ -23,7 +23,7 @@ def browser(monkeypatch):
 
 @pytest.mark.parametrize("page, title", [
     ("script", "From a script"), ("button", "Press play"), ("framed", "Framed"), ("guarded", "Guarded"),
-    ("file", "A file")])
+    ("file", "A file"), ("agegate", "Hm"), ("labelled", "Hm")])
 def test_finds_what_yt_dlp_alone_misses(browser, site, cfg, page, title):
     url = f"{site}/{page}.html"
     with pytest.raises(ScoopError, match="Unsupported URL"):
@@ -68,8 +68,7 @@ def test_download_and_a_later_resume(browser, site, cfg):
 
 
 @pytest.mark.parametrize("page, reason", [
-    ("agegate", "age check"), ("labelled", "age check"), ("login", "login"), ("article", "no video or audio"),
-    ("missing", "404")])
+    ("login", "login"), ("article", "no video or audio"), ("missing", "404")])
 def test_stops_where_it_should(browser, site, cfg, monkeypatch, page, reason):
     monkeypatch.setattr(scanner, "PATIENCE", 5)
     with pytest.raises(ScoopError, match=reason):
@@ -82,19 +81,6 @@ def test_command_line(browser, site, tmp_path, monkeypatch, capsys):
     assert cli.main(args) == 1 and "--scan" in capsys.readouterr().out
     assert cli.main([*args, "--scan"]) == 0
     assert [p.suffix for p in (tmp_path / "out").iterdir()] == [".mp4"]
-
-
-@pytest.mark.parametrize("text", [
-    "You must be 18 or older to enter", "Please verify your age", "I am over 18", "I'm 18 or older - Enter",
-    "Age verification required", "Enter your date of birth"])
-def test_age_checks(text):
-    assert "age check" in scanner.refusal(200, {"text": text})
-
-
-@pytest.mark.parametrize("text", [
-    "The 18 best goals of the season", "New age verification laws explained", "He was 18 when he joined"])
-def test_not_age_checks(text):
-    assert scanner.refusal(200, {"text": text}) == ""
 
 
 def test_bot_checks_and_errors():

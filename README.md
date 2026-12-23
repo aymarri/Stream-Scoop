@@ -77,13 +77,13 @@ When yt-dlp doesn't recognise a site or can't read its player, Stream Scoop offe
 Edge, Chrome, Brave or Chromium you already have, watches which video or audio it plays, and downloads that. Expect it
 to take 5 to 25 seconds, and to list an advert now and then.
 
-It uses an empty profile, so the page never sees your logins or cookies. It won't work on pages with an age check, a
-login, a bot check or DRM, and it doesn't try to get around them.
+It uses an empty profile, so the page never sees your logins or cookies. It won't work on pages with a login, a bot
+check or DRM, and it doesn't try to get around those protections.
 
 ## When something doesn't work
 
 1. **Update yt-dlp**: `streamscoop --update`. Sites change constantly and this fixes most problems.
-2. **"Sign in to confirm..."**, private or age-restricted videos need your cookies (🍪). In Settings, pick the
+2. **"Sign in to confirm..."** or private videos need your cookies (🍪). In Settings, pick the
    browser you are logged in with (Firefox is the most reliable), or give it an exported `cookies.txt`.
    Treat that file like a password.
 3. **Run `streamscoop --doctor`.**
