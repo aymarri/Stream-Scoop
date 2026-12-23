@@ -10,7 +10,7 @@ from pathlib import Path
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled
 
-from streamscoop import history
+from streamscoop import history, scanner
 from streamscoop.errors import ScoopError, clean_message
 from streamscoop.jobs import Job, Queue, build_options
 from streamscoop.media import _flatten, extract, match_subtitles, subtitle_languages
@@ -27,7 +27,10 @@ class Reporter:
 
 def _fetch(job: Job, cfg: dict) -> dict:
     """Full details for exactly this job, even if its page holds several videos."""
-    entries = _flatten(extract(job.url, cfg))
+    if job.scanned:
+        entries = [item.info for item in scanner.look_up(job.url, cfg).items]
+    else:
+        entries = _flatten(extract(job.url, cfg))
     same = [e for e in entries if str(e.get("id")) == job.media_id]
     if not (same or len(entries) == 1):
         raise ScoopError("That video is no longer on the page.")

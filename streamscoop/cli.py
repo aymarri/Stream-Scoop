@@ -35,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--clip", metavar="START-END", help="only this part, e.g. 0:30-1:10")
     p.add_argument("--items", metavar="LIST", help="which playlist entries, e.g. 1,3,5-8")
     p.add_argument("--playlist", action="store_true", help="for a video inside a playlist, get the whole playlist")
+    p.add_argument("--scan", action="store_true", help="on sites yt-dlp doesn't know, look in a hidden browser")
     p.add_argument("-o", "--folder", help="where to save")
     p.add_argument("-f", "--file", type=Path, help="read links from a .txt or .json file")
     p.add_argument("--formats", action="store_true", help="list every available format and stop")
@@ -73,7 +74,7 @@ def _jobs(args, cfg: dict) -> tuple[list[Job], bool]:
     for entry in entries:
         mode = kind or entry["mode"] or "video"
         subs = cfg["sub_langs"].split(", ") if langs or "subs" in mode else []
-        results = app.look_up_all([entry["url"]], cfg, whole_playlist=args.playlist)
+        results = app.look_up_all([entry["url"]], cfg, whole_playlist=args.playlist, scan_unknown=args.scan)
         all_found = all_found and bool(results)
         for _, found in results:
             items = found.items
@@ -122,7 +123,7 @@ def _run(args) -> int:
     if args.formats:
         for word in args.what:
             for link in media.find_links(word):
-                app.show_formats(link, cfg)
+                app.show_formats(link, cfg, args.scan)
         return 0
     jobs, all_found = _jobs(args, cfg)
     return 0 if jobs and app.download(jobs, cfg) and all_found else 1

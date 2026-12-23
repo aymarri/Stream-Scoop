@@ -2,6 +2,7 @@
 
 import functools
 import http.server
+import os
 import shutil
 import subprocess
 import threading
@@ -22,6 +23,24 @@ PAGE = """<html><head><meta charset="utf-8"><title>{title}</title></head><body>
 <video poster="cover.jpg"><source src="{source}" type="application/x-mpegURL">
 <track kind="subtitles" src="en.vtt" srclang="en"><track kind="subtitles" src="fr.vtt" srclang="fr">
 </video></body></html>"""
+# Pages whose video only shows up once their script runs, so yt-dlp alone finds nothing.
+LOAD = """async function load(folder) {
+  const name = folder + 'master.m3' + 'u8', lines = (await (await fetch(name)).text()).split('\\n');
+  for (const line of lines) if (line && line[0] != '#') await fetch(new URL(line, new URL(name, location)));
+}"""
+SCRIPTED = {
+    "script": "<title>From a script</title><script>setTimeout(load, 500, '')</script>",
+    "button": "<title>Press play</title><button class='vjs-big-play-button' onclick=\"load('')\">x</button>",
+    "guarded": "<title>Guarded</title><script>load('guarded/')</script>",
+    "file": "<title>A file</title><script>document.body.append(Object.assign(document.createElement('video'),"
+            "{src: 'whole.m' + 'p4', controls: true}))</script>",
+    "agegate": "<title>Hm</title><p>Are you over 18?</p><button onclick=\"load('')\" title='Play'>Yes</button>"
+               "<script>load('')</script>",
+    "labelled": "<title>Hm</title><meta name='rating' content='RTA-5042-1996-1400-1577-RTA'><script>load('')</script>",
+    "login": "<title>Members</title><form><input type='password'></form>",
+    "article": "<title>News</title><p>Ministers want sites to check that visitors are adults.</p>",
+}
+REAL_HOME = {name: os.environ[name] for name in ("HOME", "USERPROFILE") if name in os.environ}
 WIDTHS = {144: 256, 240: 426, 360: 640}
 
 
@@ -40,6 +59,9 @@ def _build(root):
     _ffmpeg(root, "-f", "lavfi", "-i", "sine=440:d=6", "-c:a", "aac", "-b:a", "96k", *hls, "a_%d.ts", "a.m3u8")
     _ffmpeg(root, "-f", "lavfi", "-i", "testsrc=s=64x64:d=1", "-frames:v", "1", "cover.jpg")
     (root / "master.m3u8").write_text("\n".join(master) + "\n")
+    _ffmpeg(root, "-i", "v144.m3u8", "-i", "a.m3u8", "-c", "copy", "-movflags", "faststart", "whole.mp4")
+    for name, body in SCRIPTED.items():
+        (root / f"{name}.html").write_text(f"<body><script>{LOAD}</script>{body}</body>", encoding="utf-8")
     for lang in ("en", "fr"):
         (root / f"{lang}.vtt").write_text(SUBTITLES.format(lang=lang))
     for name, title in {"one": "First [Clip]", "two": "مرحبا 日本: what?"}.items():
@@ -61,6 +83,11 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
                 except OSError:
                     pass
                 return
+        if self.path.startswith("/guarded/"):  # only for requests that come from the site's own page
+            if "guarded.html" not in self.headers.get("Referer", ""):
+                self.send_error(403)
+                return
+            self.path = self.path.removeprefix("/guarded")
         super().do_GET()
 
     def log_message(self, *args):
@@ -77,6 +104,9 @@ def site(tmp_path_factory):
     server.stopping = threading.Event()
     server.daemon_threads = True
     base = f"http://127.0.0.1:{server.server_address[1]}"
+    (root / "framed.html").write_text(  # localhost and 127.0.0.1 count as different sites
+        "<title>Framed</title><script>document.write('<ifr' + 'ame src=\""
+        f"{base.replace('127.0.0.1', 'localhost')}/script.html\"></ifr' + 'ame>')</script>")
     items = "".join(f"<item><title>{n}</title><link>{base}/{n}.html</link></item>" for n in ("one", "two"))
     (root / "list.xml").write_text(
         f'<?xml version="1.0"?><rss version="2.0"><channel><title>My List</title>{items}</channel></rss>')
@@ -92,8 +122,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("STREAMSCOOP_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     return tmp_path
 
 
