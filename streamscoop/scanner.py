@@ -4,7 +4,6 @@ It uses the Edge or Chrome already installed, with a fresh empty profile: no log
 like the automated browser it is, and stops at age checks, logins and bot checks instead of working around them.
 """
 
-import base64
 import contextlib
 import functools
 import hashlib
@@ -18,9 +17,9 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import yt_dlp
 from websockets.exceptions import WebSocketException
@@ -79,15 +78,18 @@ def _browser(cfg: dict) -> Iterator[str]:
     with tempfile.TemporaryDirectory(prefix="streamscoop-", ignore_cleanup_errors=True) as profile:
         command = [program, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}",
                    "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
+                   # Without these, macOS and some Linux desktops may ask for the password to your keychain.
+                   "--use-mock-keychain", "--password-store=basic",
                    "--mute-audio", "--block-new-web-contents", "--autoplay-policy=no-user-gesture-required",
                    *_proxy_flag(cfg["proxy"]), "about:blank"]
+        log = Path(profile, "streamscoop.log")
         try:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL)
+            with log.open("wb") as output:
+                process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
         except OSError as e:
             raise ScoopError(f"Couldn't start {program}: {e.strerror}") from None
         try:
-            yield _address(process, Path(profile, "DevToolsActivePort"))
+            yield _address(process, log)
         finally:
             process.terminate()
             try:
@@ -97,15 +99,16 @@ def _browser(cfg: dict) -> Iterator[str]:
                 process.wait()
 
 
-def _address(process: subprocess.Popen, port_file: Path) -> str:
-    deadline = time.monotonic() + 20
+def _address(process: subprocess.Popen, log: Path) -> str:
+    """The browser announces it in its log once it is ready."""
+    deadline, text = time.monotonic() + 30, ""
     while time.monotonic() < deadline and process.poll() is None:
-        with contextlib.suppress(OSError):
-            lines = port_file.read_text().split()
-            if len(lines) == 2:
-                return f"ws://127.0.0.1:{lines[0]}{lines[1]}"
+        text = log.read_text(encoding="utf-8", errors="replace")
+        if found := re.search(r"DevTools listening on (ws://\S+)\s", text):
+            return found[1]
         time.sleep(0.05)
-    raise ScoopError("The browser didn't start, so the page couldn't be scanned.")
+    said = (log.read_text(encoding="utf-8", errors="replace").strip().splitlines() or ["it gave no reason"])[-1]
+    raise ScoopError(f"{Path(process.args[0]).stem} didn't start, so the page couldn't be scanned: {said[:300]}")
 
 
 # ── What the page loads ───────────────────────────────────────────
@@ -116,29 +119,16 @@ class Stream:
     url: str
     frame: str
     referer: str = ""
-    children: set[str] = field(default_factory=set)  # for a master playlist: the playlists it lists
 
 
-def kind_of(url: str, mime: str, resource: str) -> str:
-    """'manifest', 'file' or ''. The pieces a stream is cut into are not interesting on their own."""
+def is_stream(url: str, mime: str, resource: str) -> bool:
+    """A playlist or a whole file. The pieces a stream is cut into are not interesting on their own."""
     path, mime = urlparse(url).path.lower(), mime.lower()
     if not url.startswith(("http://", "https://")):
-        return ""
+        return False
     if "mpegurl" in mime or "dash+xml" in mime or path.endswith((".m3u8", ".mpd")):
-        return "manifest"
-    if resource == "Media" and not path.endswith((".ts", ".m4s")) and mime != "video/mp2t":
-        return "file"
-    return ""
-
-
-def playlist_children(url: str, text: str) -> set[str]:
-    """The playlists inside an HLS master playlist. Empty for any other file."""
-    if "#EXT-X-STREAM-INF" not in text:
-        return set()
-    lines = [line.strip() for line in text.splitlines()]
-    links = [line for line in lines if line and not line.startswith("#")]
-    links += [m[1] for line in lines if (m := re.search(r'^#EXT-X-(?:MEDIA|I-FRAME).*URI="([^"]+)"', line))]
-    return {urljoin(url, link) for link in links}
+        return True
+    return resource == "Media" and not path.endswith((".ts", ".m4s")) and mime != "video/mp2t"
 
 
 # Said to the visitor, so that an article about age checks doesn't count as one.
@@ -153,6 +143,8 @@ _LOOK = """(() => ({
   title: document.querySelector('meta[property="og:title"]')?.content || document.title,
   rating: [...document.querySelectorAll('meta[name="rating" i]')].map(m => m.content).join(' '),
   text: (document.body?.innerText || '').slice(0, 100000),
+  loaded: performance.getEntriesByType('resource').filter(e => !(e.responseStatus >= 400))
+    .map(e => [e.name, ['video', 'audio'].includes(e.initiatorType) ? 'Media' : 'Other']),
   password: [...document.querySelectorAll('input[type=password]')].some(e => e.checkVisibility()),
 }))()"""
 
@@ -185,13 +177,12 @@ class _Page:
     def __init__(self, socket):
         self.socket, self.ids = socket, itertools.count(1)
         self.replies: dict[int, dict] = {}
-        self.sessions: dict[str, str] = {}  # session -> type; players often live in frames with their own session
+        self.contexts: dict[tuple[str, int], str] = {}  # (session, number) -> frame. Players often live in frames
         self.main = ""
         self.status = 0
         self.frames: dict[str, str] = {}  # frame -> address
         self.referers: dict[str, str] = {}  # request -> Referer
         self.streams: dict[str, Stream] = {}
-        self.bodies: dict[str, tuple[str, str]] = {}  # manifest request -> (session, address)
         self.changed = time.monotonic()
 
     def send(self, method: str, session: str = "", **params) -> int:
@@ -207,10 +198,6 @@ class _Page:
             self.listen(0.2)
         return self.replies.pop(number, {}).get("result") or {}
 
-    def run(self, script: str, session: str):
-        answer = self.ask("Runtime.evaluate", session, expression=script, returnByValue=True)
-        return (answer.get("result") or {}).get("value")
-
     def listen(self, seconds: float) -> None:
         """Handle at most one message."""
         try:
@@ -224,21 +211,33 @@ class _Page:
 
     def watch(self, session: str) -> None:
         self.send("Network.enable", session)
+        self.send("Runtime.enable", session)
         self.send("Target.setAutoAttach", session, autoAttach=True, waitForDebuggerOnStart=True, flatten=True)
         self.send("Runtime.runIfWaitingForDebugger", session)
 
     def _on_Target_attachedToTarget(self, event, _):
-        self.sessions[event["sessionId"]] = event["targetInfo"]["type"]
         self.watch(event["sessionId"])
 
     def _on_Target_detachedFromTarget(self, event, _):
-        self.sessions.pop(event["sessionId"], None)
+        self._on_Runtime_executionContextsCleared({}, event["sessionId"])
+
+    def _on_Runtime_executionContextCreated(self, event, session):
+        context = event["context"]
+        about = context.get("auxData") or {}
+        if about.get("isDefault") and about.get("frameId"):
+            self.contexts[session, context["id"]] = about["frameId"]
+
+    def _on_Runtime_executionContextDestroyed(self, event, session):
+        self.contexts.pop((session, event["executionContextId"]), None)
+
+    def _on_Runtime_executionContextsCleared(self, _, session):
+        self.contexts = {key: frame for key, frame in self.contexts.items() if key[0] != session}
 
     def _on_Network_requestWillBeSent(self, event, _):
         headers = {k.lower(): v for k, v in event["request"]["headers"].items()}
         self.referers[event["requestId"]] = headers.get("referer", "")
 
-    def _on_Network_responseReceived(self, event, session):
+    def _on_Network_responseReceived(self, event, _):
         response, frame = event["response"], event.get("frameId", "")
         url = response["url"]
         if event["type"] == "Document":
@@ -248,35 +247,34 @@ class _Page:
             if frame == self.main:
                 self.status = response["status"]
             return
-        kind = kind_of(url, response.get("mimeType") or "", event["type"])
-        if not kind or response["status"] >= 400 or url in self.streams:
+        if not is_stream(url, response.get("mimeType") or "", event["type"]) or response["status"] >= 400 \
+                or url in self.streams:
             return
-        self.streams[url] = Stream(url, frame, self.referers.get(event["requestId"]) or self.frames.get(frame, ""))
-        self.changed = time.monotonic()
-        if kind == "manifest":
-            self.bodies[event["requestId"]] = session, url
+        self._add(url, frame, self.referers.get(event["requestId"], ""))
 
-    def _on_Network_loadingFinished(self, event, _):
-        if event["requestId"] in self.bodies:
-            session, url = self.bodies.pop(event["requestId"])
-            body = self.ask("Network.getResponseBody", session, requestId=event["requestId"])
-            text = body.get("body") or ""
-            if body.get("base64Encoded"):
-                text = base64.b64decode(text).decode("utf-8", "replace")
-            self.streams[url].children = playlist_children(url, text)
+    def _add(self, url: str, frame: str, referer: str = "") -> None:
+        self.streams[url] = Stream(url, frame, referer or self.frames.get(frame, ""))
+        self.changed = time.monotonic()
 
     def look(self) -> dict:
-        """The page's words and labels, embedded frames included. Raises if it's off limits."""
-        looks = [self.run(_LOOK, s) or {} for s, kind in list(self.sessions.items()) if kind in ("page", "iframe")]
-        for number, look in enumerate(looks):
-            if reason := refusal(self.status if number == 0 else 0, look):
+        """The page's words and labels, and every frame's streams. Raises if any of it is off limits."""
+        main = {}
+        for (session, number), frame in list(self.contexts.items()):
+            answer = self.ask("Runtime.evaluate", session, expression=_LOOK, contextId=number, returnByValue=True)
+            look = (answer.get("result") or {}).get("value") or {}
+            if reason := refusal(self.status if frame == self.main else 0, look):
                 raise ScoopError(reason)
-        return looks[0] if looks else {}
+            if frame == self.main:
+                main = look
+            # The browser doesn't report the very first requests of a page reliably, but the page itself knows them.
+            for url, resource in look.get("loaded") or []:
+                if url not in self.streams and is_stream(url, "", resource):
+                    self._add(url, frame)
+        return main
 
     def play(self) -> None:
-        for session, kind in list(self.sessions.items()):
-            if kind in ("page", "iframe"):
-                self.send("Runtime.evaluate", session, expression=_PLAY)
+        for session, number in list(self.contexts):
+            self.send("Runtime.evaluate", session, expression=_PLAY, contextId=number)
 
 
 @functools.lru_cache
@@ -293,7 +291,6 @@ def watch_page(url: str, cfg: dict) -> tuple[str, list[Stream]]:
             page = _Page(socket)
             page.main = page.ask("Target.createTarget", url="about:blank").get("targetId", "")
             session = page.ask("Target.attachToTarget", targetId=page.main, flatten=True).get("sessionId", "")
-            page.sessions.setdefault(session, "page")
             loaded = page.send("Page.navigate", session, url=url)
             deadline, look = time.monotonic() + PATIENCE, {}
             next_look = time.monotonic() + 1
@@ -308,11 +305,12 @@ def watch_page(url: str, cfg: dict) -> tuple[str, list[Stream]]:
                     next_look = time.monotonic() + 2
                 if (page.streams or _embeds(page)) and time.monotonic() - page.changed > QUIET:
                     break
+            if not page.status:
+                raise ScoopError("The page took too long to load.")
             look = page.look()
             embeds = _embeds(page)
-            inside = {child for s in page.streams.values() for child in s.children}
             streams = [Stream(address, frame, url) for frame, address in embeds.items()]
-            streams += [s for s in page.streams.values() if s.url not in inside and s.frame not in embeds]
+            streams += [s for s in page.streams.values() if s.frame not in embeds]
     except (WebSocketException, OSError) as e:
         raise ScoopError(f"The browser stopped while scanning ({type(e).__name__}).") from None
     if not streams and look.get("password"):
@@ -332,12 +330,20 @@ def _headers(stream: Stream, page_url: str) -> dict:
     return {"Referer": stream.referer or page_url}
 
 
+def _bare(url: str) -> str:
+    """Without the part that often holds a token, which differs on every visit."""
+    return urlparse(url)._replace(query="", fragment="").geturl()
+
+
 def look_up(url: str, cfg: dict) -> Found:
     """Everything playable on a page. The items remember the page, not the stream, whose address soon expires."""
     title, streams = watch_page(url, cfg)
     title = title.strip() or urlparse(url).netloc
-    items, problem = [], None
-    for stream in streams[:MOST]:
+    found, problem = [], None
+    parts: set[str] = set()  # addresses that are only one quality or language of a stream
+    for stream in streams:
+        if len(found) >= MOST or _bare(stream.url) in parts:
+            continue
         try:
             entries = _flatten(extract(stream.url, cfg, headers=_headers(stream, url)))
         except ScoopError as e:
@@ -348,12 +354,14 @@ def look_up(url: str, cfg: dict) -> Found:
                 continue
             if info.get("extractor_key") == "Generic":
                 # Its own name would be "master" or "index", the same for every video on the site.
-                where = f"{url} {urlparse(stream.url)._replace(query='', fragment='').geturl()}"
-                info["id"] = info["display_id"] = hashlib.sha256(where.encode()).hexdigest()[:10]
+                info["id"] = info["display_id"] = hashlib.sha256(f"{url} {_bare(stream.url)}".encode()).hexdigest()[:10]
                 info["title"] = info["fulltitle"] = title
+            tracks = [t for group in (info.get("subtitles") or {}).values() for t in group]
+            parts |= {_bare(t["url"]) for t in [*info["formats"], *tracks] if t.get("url")} - {_bare(stream.url)}
             info["webpage_url"] = info["original_url"] = url
-            items.append(Item(url, info["title"], str(info["id"]), info.get("duration"), info.get("uploader") or "",
-                              info, scanned=True))
+            found.append((stream, Item(url, info["title"], str(info["id"]), info.get("duration"),
+                                       info.get("uploader") or "", info, scanned=True)))
+    items = [item for stream, item in found if _bare(stream.url) not in parts]
     for number, item in enumerate(items[1:], 2):
         if item.title == title:
             item.title = item.info["title"] = item.info["fulltitle"] = f"{title} ({number})"

@@ -4,15 +4,18 @@ import os
 import threading
 
 import pytest
-from conftest import streams
+from conftest import REAL_HOME, streams
 
-from streamscoop import app, cli, engine, media, scanner, ui
+from streamscoop import app, cli, config, engine, media, scanner, ui
 from streamscoop.errors import ScoopError
 from streamscoop.jobs import Job, Queue
 
 
 @pytest.fixture
-def browser():
+def browser(monkeypatch):
+    for name, folder in REAL_HOME.items():  # browsers misbehave without a proper home folder
+        monkeypatch.setenv(name, folder)
+    config.save(config.defaults() | {"notify": False})
     if not scanner.find_browser():
         assert not os.environ.get("CI"), "CI should have a browser, or this feature goes untested"
         pytest.skip("needs a Chromium-based browser")
@@ -85,12 +88,12 @@ def test_bot_checks_and_errors():
 
 
 def test_what_counts_as_a_stream():
-    kind = scanner.kind_of
-    assert kind("https://a.com/x.m3u8?t=1", "text/plain", "XHR") == "manifest"
-    assert kind("https://a.com/x", "application/dash+xml", "Fetch") == "manifest"
-    assert kind("https://a.com/x.mp4", "video/mp4", "Media") == "file"
-    assert kind("https://a.com/1.ts", "video/mp2t", "Fetch") == kind("https://a.com/x.mp4", "video/mp4", "Fetch") == ""
-    assert kind("blob:https://a.com/1", "video/mp4", "Media") == ""
+    assert scanner.is_stream("https://a.com/x.m3u8?t=1", "text/plain", "XHR")
+    assert scanner.is_stream("https://a.com/x", "application/dash+xml", "Fetch")
+    assert scanner.is_stream("https://a.com/x.mp4", "video/mp4", "Media")
+    assert not scanner.is_stream("https://a.com/1.ts", "video/mp2t", "Fetch")
+    assert not scanner.is_stream("https://a.com/x.mp4", "video/mp4", "Fetch")
+    assert not scanner.is_stream("blob:https://a.com/1", "video/mp4", "Media")
 
 
 def test_proxy(monkeypatch):

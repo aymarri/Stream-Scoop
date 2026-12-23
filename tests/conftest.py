@@ -2,6 +2,7 @@
 
 import functools
 import http.server
+import os
 import shutil
 import subprocess
 import threading
@@ -39,6 +40,7 @@ SCRIPTED = {
     "login": "<title>Members</title><form><input type='password'></form>",
     "article": "<title>News</title><p>Ministers want sites to check that visitors are adults.</p>",
 }
+REAL_HOME = {name: os.environ[name] for name in ("HOME", "USERPROFILE") if name in os.environ}
 WIDTHS = {144: 256, 240: 426, 360: 640}
 
 
