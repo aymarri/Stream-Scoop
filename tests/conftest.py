@@ -34,6 +34,8 @@ SCRIPTED = {
     "guarded": "<title>Guarded</title><script>load('guarded/')</script>",
     "file": "<title>A file</title><script>document.body.append(Object.assign(document.createElement('video'),"
             "{src: 'whole.m' + 'p4', controls: true}))</script>",
+    "player": "<title>Odd player</title><script src='http://127.0.0.1:1/kt_player.js?v=5.1.1'></script>"
+              "<script>load('')</script>",
     "agegate": "<title>Hm</title><p>Are you over 18?</p><button onclick=\"load('')\" title='Play'>Yes</button>"
                "<script>load('')</script>",
     "labelled": "<title>Hm</title><meta name='rating' content='RTA-5042-1996-1400-1577-RTA'><script>load('')</script>",

@@ -12,7 +12,7 @@ from rich.text import Text
 from streamscoop import __version__, config, converter, history, media, scanner, system
 from streamscoop.colours import get_next_colour
 from streamscoop.engine import run_all
-from streamscoop.errors import COOKIES_HELP, ScoopError, explain
+from streamscoop.errors import COOKIES_HELP, ScoopError, explain, worth_scanning
 from streamscoop.jobs import KINDS, Job, Queue, parse_clip, show_time
 from streamscoop.paths import clean_path
 from streamscoop.ui import (
@@ -87,11 +87,11 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=
                 results.append((link, media.look_up(link, cfg, whole)))
         except ScoopError as e:
             category, hint = explain(str(e))
-            if "unsupported url:" in str(e).lower():
+            if worth_scanning(str(e)):
                 unknown.append(link)
                 if scan_unknown:
                     continue
-                hint = "yt-dlp doesn't know this site." + ("" if offer_cookies else " Add --scan to try your browser.")
+                hint = "yt-dlp can't read this page." + ("" if offer_cookies else " Add --scan to try your browser.")
             bad(f"{link}: {e}", hint)
             if category in COOKIES_HELP:
                 locked.append(link)

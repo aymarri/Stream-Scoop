@@ -50,6 +50,14 @@ def clean_message(error) -> str:
 COOKIES_HELP = ("bot", "login", "cookies")  # the categories that adding cookies may solve
 
 
+def worth_scanning(message: str) -> bool:
+    """yt-dlp doesn't know the site, or its catch-all "generic" reader got the page but couldn't make sense of it.
+    Not for sites it really supports (updating fixes those), nor for errors like 403 that a scan would hit too."""
+    if "unsupported url:" in message.lower():
+        return True
+    return message.startswith("[generic]") and explain(message)[0] in ("", "format")
+
+
 def explain(message: str) -> tuple[str, str]:
     """(category, hint) for a message. Both are empty when there is nothing useful to add."""
     lower = message.lower()

@@ -7,7 +7,7 @@ import pytest
 from conftest import REAL_HOME, streams
 
 from streamscoop import app, cli, config, engine, media, scanner, ui
-from streamscoop.errors import ScoopError
+from streamscoop.errors import ScoopError, worth_scanning
 from streamscoop.jobs import Job, Queue
 
 
@@ -35,6 +35,22 @@ def test_finds_what_yt_dlp_alone_misses(browser, site, cfg, page, title):
     if page != "file":  # a plain file says nothing about itself until it is downloaded
         assert round(item.duration) == 6
         assert [h for h, _ in media.video_heights(item.info)] == [360, 240, 144]
+
+
+def test_a_player_yt_dlp_cannot_read_is_scanned_too(browser, site, cfg):
+    url = f"{site}/player.html"
+    with pytest.raises(ScoopError, match=r"^\[generic\] .*Unable to extract flashvars"):
+        media.look_up(url, cfg)
+    [(_, found)] = app.look_up_all([url], cfg, scan_unknown=True)
+    assert [i.title for i in found.items] == ["Odd player"]
+
+
+@pytest.mark.parametrize("message, scan", [
+    ("Unsupported URL: https://a.com/x", True), ("[generic] Unable to extract flashvars", True),
+    ("[youtube] abc: Unable to extract player", False), ("[generic] Unable to download webpage: HTTP Error 403", False),
+    ("[generic] x: This video is DRM protected", False)])
+def test_when_a_scan_is_offered(message, scan):
+    assert worth_scanning(message) is scan
 
 
 def test_download_and_a_later_resume(browser, site, cfg):

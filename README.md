@@ -73,7 +73,7 @@ A `.json` link file can say what to get for each link. `mode` is `video`, `audio
 
 ## Sites yt-dlp doesn't know
 
-When yt-dlp doesn't recognise a site, Stream Scoop offers to scan the page. It opens the page in a hidden window of the
+When yt-dlp doesn't recognise a site or can't read its player, Stream Scoop offers to scan the page. It opens the page in a hidden window of the
 Edge, Chrome, Brave or Chromium you already have, watches which video or audio it plays, and downloads that. Expect it
 to take 5 to 25 seconds, and to list an advert now and then.
 
