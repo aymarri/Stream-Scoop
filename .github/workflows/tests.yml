@@ -1,0 +1,42 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 13 * * 1" # yt-dlp changes often, so check weekly that nothing broke
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.13"]
+        exclude:
+          - { os: macos-latest, python: "3.11" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install FFmpeg
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg aria2 ;;
+            macOS) brew install --quiet ffmpeg ;;
+            Windows) choco install ffmpeg --no-progress -y ;;
+          esac
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: python -m pytest
+      - run: streamscoop --version
+      - name: Launcher (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: run.bat --version
+      - name: Launcher (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: ./run.sh --version

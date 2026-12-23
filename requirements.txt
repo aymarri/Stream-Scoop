@@ -1,5 +1,3 @@
-yt-dlp
-colorama
-readchar
-# Optional: desktop notifications on Windows
-# 
+yt-dlp[default]
+rich>=13.7
+readchar>=4.0.6
