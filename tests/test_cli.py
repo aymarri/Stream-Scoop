@@ -98,3 +98,15 @@ def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg):
     assert len(app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True)) == 1
     assert seen == ["none", "firefox"]
     assert config.load()[0]["cookies_browser"] == "firefox"
+
+
+def test_cookie_setup_prompt_can_be_disabled(monkeypatch, cfg):
+    cfg["ask_cookies"] = False
+
+    def login_wall(*_):
+        raise ScoopError("Sign in to continue")
+
+    monkeypatch.setattr(media, "look_up", login_wall)
+    monkeypatch.setattr(app, "confirm", lambda *a, **k: pytest.fail("unexpected cookie prompt"))
+    assert app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True) == []
+    assert cfg["cookies_browser"] == "none"

@@ -53,6 +53,8 @@ SETTINGS = [
     Setting("proxy", "Proxy", "", "text", help="e.g. socks5://127.0.0.1:1080"),
     Setting("cookies_file", "Cookies file", "", "file", help="An exported cookies.txt. It is never modified."),
     Setting("cookies_browser", "Read cookies from browser", "none", "choice", BROWSERS),
+    Setting("ask_cookies", "Ask to configure cookies", True, "bool",
+            help="Offer cookie setup for site access, login or cookie errors."),
     Setting("archive", "Skip things already downloaded", False, "bool"),
     Setting("notify", "Desktop notification when done", True, "bool"),
 ]

@@ -122,7 +122,7 @@ def test_every_setting_does_something(cfg, tmp_path, monkeypatch):
         "cookies_browser": "firefox", "archive": True,
     }
     # These choose jobs or run around them, and are covered by the app and download tests.
-    elsewhere = {"quality", "audio_format", "sub_langs", "parallel", "use_aria2c", "notify"}
+    elsewhere = {"quality", "audio_format", "sub_langs", "parallel", "use_aria2c", "notify", "ask_cookies"}
     assert changed.keys() | elsewhere == config.defaults().keys()
 
     def options(c):

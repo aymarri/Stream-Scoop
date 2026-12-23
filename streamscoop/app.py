@@ -98,7 +98,7 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=
     question = "Look for a video by opening the page in a hidden browser?"
     if unknown and (scan_unknown or (offer_cookies and confirm(question))):
         results += [found for link in unknown for found in scan(link, cfg)]
-    if locked and offer_cookies and confirm("Set up cookies and try again? (🍪)"):
+    if locked and offer_cookies and cfg["ask_cookies"] and confirm("Set up cookies and try again? (🍪)"):
         set_up_cookies(cfg)
         results += look_up_all(locked, cfg, whole_playlist, offer_cookies)
     return results
@@ -239,7 +239,8 @@ def download_and_retry(jobs: list[Job], cfg: dict) -> None:
         failed = [j for j in jobs if j.status == "failed"]
         if not failed:
             return
-        if any(explain(j.error)[0] in COOKIES_HELP for j in failed) and confirm("Set up cookies now? (🍪)"):
+        if cfg["ask_cookies"] and any(explain(j.error)[0] in COOKIES_HELP for j in failed) \
+                and confirm("Set up cookies now? (🍪)"):
             set_up_cookies(cfg)
         elif not confirm("Try the failed ones again?", default=False):
             say("They stay under Resume in the menu.", "dim")
