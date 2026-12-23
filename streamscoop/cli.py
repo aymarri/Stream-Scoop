@@ -35,7 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--clip", metavar="START-END", help="only this part, e.g. 0:30-1:10")
     p.add_argument("--items", metavar="LIST", help="which playlist entries, e.g. 1,3,5-8")
     p.add_argument("--playlist", action="store_true", help="for a video inside a playlist, get the whole playlist")
-    p.add_argument("--scan", action="store_true", help="on sites yt-dlp doesn't know, look in a hidden browser")
+    p.add_argument("--scan", action="store_true", help="if yt-dlp can't read a page, look in a hidden browser")
     p.add_argument("-o", "--folder", help="where to save")
     p.add_argument("-f", "--file", type=Path, help="read links from a .txt or .json file")
     p.add_argument("--formats", action="store_true", help="list every available format and stop")
