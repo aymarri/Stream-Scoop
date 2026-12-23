@@ -20,7 +20,7 @@ echo First run, setting things up...
 
 :packages
 rem Checks the packages themselves, so a failed install is simply retried next time.
-"%VENV_PY%" -c "import yt_dlp, rich, readchar" >nul 2>&1 && goto launch
+"%VENV_PY%" -c "import yt_dlp, rich, readchar, websockets" >nul 2>&1 && goto launch
 echo Installing packages...
 "%VENV_PY%" -m pip install --quiet --disable-pip-version-check -r "%~dp0requirements.txt" || goto failed
 

@@ -28,6 +28,7 @@ class Job:
     end: float | None = None
     folder: str = ""
     media_id: str = ""
+    scanned: bool = False
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     status: str = "waiting"  # waiting | running | done | skipped | failed
     error: str = ""
@@ -38,7 +39,8 @@ class Job:
 
     @classmethod
     def from_item(cls, item: Item, **choices) -> "Job":
-        return cls(url=item.url, title=item.title, media_id=item.media_id, info=item.info, **choices)
+        return cls(url=item.url, title=item.title, media_id=item.media_id, info=item.info,
+                   scanned=item.scanned, **choices)
 
     @property
     def is_clip(self) -> bool:

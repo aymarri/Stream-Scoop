@@ -10,7 +10,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dynamic = ["version"]
-dependencies = ["yt-dlp[default]", "rich>=13.7", "readchar>=4.0.6"]
+dependencies = ["yt-dlp[default]", "rich>=13.7", "readchar>=4.0.6", "websockets>=15"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]

@@ -9,7 +9,7 @@ from rich.progress import BarColumn, Progress, TextColumn
 from rich.table import Table
 from rich.text import Text
 
-from streamscoop import __version__, config, converter, history, media, system
+from streamscoop import __version__, config, converter, history, media, scanner, system
 from streamscoop.colours import get_next_colour
 from streamscoop.engine import run_all
 from streamscoop.errors import COOKIES_HELP, ScoopError, explain
@@ -60,9 +60,19 @@ def download(jobs: list[Job], cfg: dict) -> bool:
     return completed and not count["failed"]
 
 
-def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=False) -> list[tuple[str, media.Found]]:
+def scan(link: str, cfg: dict) -> list[tuple[str, media.Found]]:
+    try:
+        with console.status(Text(f"Scanning {link[:70]} in a hidden browser (up to {scanner.PATIENCE} seconds)")):
+            return [(link, scanner.look_up(link, cfg))]
+    except ScoopError as e:
+        bad(f"{link}: {e}")
+        return []
+
+
+def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=False,
+                scan_unknown=False) -> list[tuple[str, media.Found]]:
     """Resolve links, reporting the bad ones without giving up on the rest."""
-    results, locked = [], []
+    results, locked, unknown = [], [], []
     for link in links:
         whole = whole_playlist
         if whole is None:
@@ -77,9 +87,17 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=
                 results.append((link, media.look_up(link, cfg, whole)))
         except ScoopError as e:
             category, hint = explain(str(e))
+            if "unsupported url:" in str(e).lower():
+                unknown.append(link)
+                if scan_unknown:
+                    continue
+                hint = "yt-dlp doesn't know this site." + ("" if offer_cookies else " Add --scan to try your browser.")
             bad(f"{link}: {e}", hint)
             if category in COOKIES_HELP:
                 locked.append(link)
+    question = "Look for a video by opening the page in a hidden browser?"
+    if unknown and (scan_unknown or (offer_cookies and confirm(question))):
+        results += [found for link in unknown for found in scan(link, cfg)]
     if locked and offer_cookies and confirm("Set up cookies and try again? (🍪)"):
         set_up_cookies(cfg)
         results += look_up_all(locked, cfg, whole_playlist, offer_cookies)
@@ -210,8 +228,8 @@ def start_downloads(items: list[media.Item], cfg: dict) -> None:
     template = template and review(template, items, cfg)
     if not template:
         return
-    jobs = [replace(template, url=i.url, title=i.title, media_id=i.media_id, info=i.info, id=Job(url="").id)
-            for i in items]
+    jobs = [replace(template, url=i.url, title=i.title, media_id=i.media_id, info=i.info, scanned=i.scanned,
+                    id=Job(url="").id) for i in items]
     download_and_retry(jobs, cfg)
 
 
@@ -474,8 +492,8 @@ def format_label(f: dict) -> str:
     return f"{shape:<6} {fps:<6} {f.get('ext') or '':<5} {codecs:<14} {rate:>7} {size:>9}  {f['format_id']}"
 
 
-def show_formats(link: str, cfg: dict) -> None:
-    for _, found in look_up_all([link], cfg, whole_playlist=False):
+def show_formats(link: str, cfg: dict, scan_unknown=False) -> None:
+    for _, found in look_up_all([link], cfg, whole_playlist=False, scan_unknown=scan_unknown):
         for item in found.items:
             heading(_title_line(item))
             for f in _formats(item.info):
@@ -498,6 +516,8 @@ def doctor(cfg: dict) -> bool:
     good("FFmpeg") if healthy else bad(system.ffmpeg_help(), "")
     runtimes = media.js_runtimes()
     good(f"JavaScript runtime: {', '.join(runtimes)}") if runtimes else warn(system.js_help())
+    browser = scanner.find_browser()
+    say(f"○ Browser for scanning unknown sites: {Path(browser).stem if browser else 'none found (optional)'}", "dim")
     say(f"○ aria2c: {'found' if system.has('aria2c') else 'not installed (optional)'}", "dim")
     try:
         folder = Path(cfg["folder"])

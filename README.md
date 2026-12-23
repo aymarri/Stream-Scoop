@@ -38,6 +38,7 @@ Not sure? `streamscoop --doctor` checks everything and tells you what is missing
 - **Video** in any quality, **audio** (original, MP3, M4A, Opus, FLAC, WAV), **subtitles** as `.srt`, **thumbnails**
 - **Playlists and channels**: tick the ones you want, or type `1,3,5-8`
 - **Several at once** with live progress. Ctrl+C is safe: *Resume* continues where it stopped
+- **Sites yt-dlp doesn't know**: it can open the page in a hidden browser and look for the video (below)
 - **Clips**: just `0:30-1:10` of something, with its subtitles lined up to match
 - **Search** YouTube, YouTube Music and SoundCloud by typing words instead of a link
 - **Convert or trim** files you already have: type or drag a file into the prompt
@@ -53,6 +54,7 @@ streamscoop LINK --audio mp3
 streamscoop LINK --clip 0:30-1:10
 streamscoop PLAYLIST --items 1-5,9
 streamscoop -f links.json
+streamscoop LINK --scan                # if yt-dlp doesn't know the site, look in a hidden browser
 streamscoop --resume                   # finish whatever was interrupted or failed
 ```
 
@@ -68,6 +70,15 @@ A `.json` link file can say what to get for each link. `mode` is `video`, `audio
   {"url": "https://youtube.com/watch?v=YYY", "mode": "audio"}
 ]
 ```
+
+## Sites yt-dlp doesn't know
+
+When yt-dlp doesn't recognise a site, Stream Scoop offers to scan the page. It opens the page in a hidden window of the
+Edge, Chrome, Brave or Chromium you already have, watches which video or audio it plays, and downloads that. Expect it
+to take 5 to 25 seconds, and to list an advert now and then.
+
+It uses an empty profile, so the page never sees your logins or cookies. It won't work on pages with an age check, a
+login, a bot check or DRM, and it doesn't try to get around them.
 
 ## When something doesn't work
 
@@ -92,6 +103,7 @@ ruff check .
 | `app.py`, `cli.py` | The interactive app and the command line |
 | `ui.py`, `colours.py` | Prompts, the arrow-key picker, the live dashboard |
 | `media.py` | What a link contains: videos, qualities, subtitles |
+| `scanner.py` | The hidden browser, for sites yt-dlp doesn't know |
 | `jobs.py` | A download as data, its yt-dlp options, the saved queue |
 | `engine.py` | Runs jobs. The only place that downloads |
 | `converter.py` | FFmpeg tools for local files |

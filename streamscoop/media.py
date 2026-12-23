@@ -31,6 +31,7 @@ class Item:
     duration: float | None = None
     uploader: str = ""
     info: dict | None = field(default=None, repr=False)
+    scanned: bool = False  # found by the page scanner, because yt-dlp doesn't know the site
 
 
 @dataclass
@@ -97,7 +98,8 @@ def base_options(cfg: dict) -> dict:
     return options
 
 
-def extract(url: str, cfg: dict, whole_playlist: bool = False, limit: int | None = None) -> dict:
+def extract(url: str, cfg: dict, whole_playlist: bool = False, limit: int | None = None,
+            headers: dict | None = None) -> dict:
     options = base_options(cfg) | {
         "extract_flat": "in_playlist",
         "noplaylist": not whole_playlist,
@@ -107,6 +109,8 @@ def extract(url: str, cfg: dict, whole_playlist: bool = False, limit: int | None
     }
     if limit:
         options["playlistend"] = limit
+    if headers:  # yt-dlp notes them on every format, so the download sends them too
+        options["http_headers"] = headers
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)
