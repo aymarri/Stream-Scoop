@@ -23,7 +23,6 @@ AUDIO = {
     "mp3": (["-c:a", "libmp3lame", "-q:a", "0"], {"mp3"}),
     "m4a": (_AAC, {"aac"}),
     "opus": (["-c:a", "libopus", "-b:a", "160k"], {"opus"}),
-    "ogg": (["-c:a", "libvorbis", "-q:a", "6"], {"vorbis"}),
     "flac": (["-c:a", "flac"], {"flac"}),
     "wav": (["-c:a", "pcm_s16le"], {"pcm_s16le"}),
 }

@@ -345,7 +345,7 @@ def convert_screen(path: Path | None = None) -> None:
     formats = [Option(ext.upper(), ext, "video" if ext in converter.VIDEO else "audio")
                for ext in (*converter.VIDEO, *converter.AUDIO)]
     if path.is_dir():
-        known = {f".{e}" for e in (*converter.VIDEO, *converter.AUDIO, "flv", "ts", "m4v", "aac", "wma", "wmv")}
+        known = {f".{e}" for e in (*converter.VIDEO, *converter.AUDIO, "flv", "ts", "m4v", "aac", "ogg", "wma", "wmv")}
         files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() in known)
         if not files:
             raise ScoopError(f"No video or audio files in {path}")
