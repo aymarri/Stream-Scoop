@@ -85,8 +85,8 @@ check or DRM, and it doesn't try to get around those protections.
 1. **Update yt-dlp**: `streamscoop --update`. Sites change constantly and this fixes most problems.
 2. **"Sign in to confirm..."** or private videos need your cookies (🍪). In Settings, pick the
    browser you are logged in with (Firefox is the most reliable), or give it an exported `cookies.txt`.
-   Treat that file like a password. Turn off **Ask to configure cookies** in Settings to suppress setup prompts;
-   you can still configure a browser or file there yourself.
+   Treat that file like a password. Turn off **Ask to configure cookies** in Settings to suppress setup prompts
+   and cookie-specific advice; login/access errors still appear, and you can still configure a browser or file there.
 3. **Run `streamscoop --doctor`.**
 
 Settings, history and the queue live in `~/.stream_scoop`. Settings and history from v2 are imported automatically.

@@ -50,7 +50,7 @@ def download(jobs: list[Job], cfg: dict) -> bool:
     if count["done"]:
         for folder in dict.fromkeys(j.folder or cfg["folder"] for j in jobs if j.status == "done"):
             say(f"  in {folder}", "dim")
-    for hint in dict.fromkeys(explain(j.error)[1] for j in jobs if j.status == "failed"):
+    for hint in dict.fromkeys(_explain(j.error, cfg)[1] for j in jobs if j.status == "failed"):
         if hint:
             say(f"  → {hint}", "yellow")
     if not completed:
@@ -60,12 +60,20 @@ def download(jobs: list[Job], cfg: dict) -> bool:
     return completed and not count["failed"]
 
 
+def _explain(message: str, cfg: dict) -> tuple[str, str]:
+    """Hide cookie-specific advice when the user has opted out, without hiding the error."""
+    category, hint = explain(message)
+    if not cfg["ask_cookies"] and "cookie" in hint.lower():
+        hint = ""
+    return category, hint
+
+
 def scan(link: str, cfg: dict) -> list[tuple[str, media.Found]]:
     try:
         with console.status(Text(f"Scanning {link[:70]} in a hidden browser (up to {scanner.PATIENCE} seconds)")):
             return [(link, scanner.look_up(link, cfg))]
     except ScoopError as e:
-        bad(f"{link}: {e}")
+        bad(f"{link}: {e}", _explain(str(e), cfg)[1])
         return []
 
 
@@ -86,7 +94,7 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=
             with console.status(Text(f"Looking up {link[:70]}")):
                 results.append((link, media.look_up(link, cfg, whole)))
         except ScoopError as e:
-            category, hint = explain(str(e))
+            category, hint = _explain(str(e), cfg)
             if worth_scanning(str(e)):
                 unknown.append(link)
                 if scan_unknown:

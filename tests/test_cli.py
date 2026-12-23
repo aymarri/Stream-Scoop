@@ -7,7 +7,7 @@ import pytest
 
 from streamscoop import app, cli, config, media, ui
 from streamscoop.errors import ScoopError
-from streamscoop.jobs import Queue
+from streamscoop.jobs import Job, Queue
 
 
 @pytest.fixture
@@ -83,7 +83,7 @@ def test_the_whole_app(run, site, monkeypatch, tmp_path):
     assert Queue().load() == []
 
 
-def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg):
+def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg, capsys):
     seen = []
 
     def look_up(link, cfg, whole):
@@ -98,15 +98,59 @@ def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg):
     assert len(app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True)) == 1
     assert seen == ["none", "firefox"]
     assert config.load()[0]["cookies_browser"] == "firefox"
+    assert "Add your cookies in Settings" in capsys.readouterr().out
 
 
-def test_cookie_setup_prompt_can_be_disabled(monkeypatch, cfg):
+@pytest.mark.parametrize("error, hidden_hint", [
+    ("Sign in to continue", "Add your cookies"),
+    ("HTTP Error 403: Forbidden", "try cookies"),
+])
+def test_cookie_setup_prompt_and_hint_can_be_disabled(monkeypatch, cfg, capsys, error, hidden_hint):
+    cfg["ask_cookies"] = False
+
+    def lookup_error(*_):
+        raise ScoopError(error)
+
+    monkeypatch.setattr(media, "look_up", lookup_error)
+    monkeypatch.setattr(app, "confirm", lambda *a, **k: pytest.fail("unexpected cookie prompt"))
+    assert app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True) == []
+    assert cfg["cookies_browser"] == "none"
+    output = capsys.readouterr().out
+    assert error in output
+    assert hidden_hint not in output
+
+
+def test_scanner_cookie_hint_respects_opt_out(monkeypatch, cfg, capsys):
     cfg["ask_cookies"] = False
 
     def login_wall(*_):
         raise ScoopError("Sign in to continue")
 
-    monkeypatch.setattr(media, "look_up", login_wall)
-    monkeypatch.setattr(app, "confirm", lambda *a, **k: pytest.fail("unexpected cookie prompt"))
-    assert app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True) == []
-    assert cfg["cookies_browser"] == "none"
+    monkeypatch.setattr(app.scanner, "look_up", login_wall)
+    app.scan("https://a.com/x", cfg)
+    output = capsys.readouterr().out
+    assert "Sign in to continue" in output
+    assert "Add your cookies" not in output
+
+
+@pytest.mark.parametrize("error, hidden_hint, visible_hint", [
+    ("Sign in to continue", "Add your cookies", ""),
+    ("HTTP Error 403: Forbidden", "try cookies", ""),
+    ("HTTP Error 404", "Add your cookies", "Check the link"),
+])
+def test_download_cookie_hints_respect_opt_out(monkeypatch, cfg, capsys, error, hidden_hint, visible_hint):
+    cfg["ask_cookies"] = False
+
+    def fail(jobs, _cfg, report, _queue):
+        jobs[0].status, jobs[0].error = "failed", error
+        report.finished(jobs[0])
+        return False
+
+    monkeypatch.setattr(app, "run_all", fail)
+    job = Job(url="https://example.com/video")
+    assert not app.download([job], cfg)
+    output = capsys.readouterr().out
+    assert error in output
+    assert hidden_hint not in output
+    if visible_hint:
+        assert visible_hint in output
