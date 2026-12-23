@@ -9,8 +9,10 @@ class ScoopError(Exception):
 
 # First match wins, so specific causes come before vague ones like "connection".
 _HINTS = [
+    ("bot", ("not a bot",),
+     "The site wants proof you're human. Turn off any VPN, or add your cookies in Settings."),
     ("login", ("sign in", "log in", "login", "logged-in", "members-only", "members only", "age-restricted",
-               "confirm your age", "not a bot", "private video", "use --cookies"),
+               "confirm your age", "private video", "use --cookies"),
      "Needs an account. Add your cookies in Settings (a file, or read them from your browser)."),
     ("cookies", ("cookie",),
      "Your cookies could not be used. Close the browser and retry, or export a fresh cookies.txt."),
@@ -41,8 +43,11 @@ def clean_message(error) -> str:
     """Strip colours, prefixes and the 'please report this' boilerplate."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(error)).strip()
     text = re.sub(r"^(ERROR:\s*)+", "", text)
-    text = re.split(r"; please report this|\s*\(caused by|\. Confirm you are on the latest", text)[0]
+    text = re.split(r"; please report this|\s*\(caused by|\. Confirm you are on the latest|\. Use --", text)[0]
     return text.split("\n")[0].strip() or type(error).__name__
+
+
+COOKIES_HELP = ("bot", "login", "cookies")  # the categories that adding cookies may solve
 
 
 def explain(message: str) -> tuple[str, str]:

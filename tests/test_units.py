@@ -223,7 +223,8 @@ def test_old_text_logs_from_both_versions_are_imported(tmp_path):
 @pytest.mark.parametrize("message, category", [
     ("ERROR: [generic] x: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError>)", "missing"),
     ("Unable to download webpage: [Errno -2] Name or service not known", "network"),
-    ("Sign in to confirm you're not a bot. Use --cookies", "login"),
+    ("Sign in to confirm you’re not a bot", "bot"),
+    ("This video is available to this channel's members only. Join to get access", "login"),
     ("unable to download video data: HTTP Error 403: Forbidden", "blocked"),
     ("HTTP Error 429: Too Many Requests", "rate"),
 ])
@@ -234,6 +235,8 @@ def test_hints_name_the_real_cause(message, category):
 def test_messages_lose_the_boilerplate():
     raw = "\x1b[0;31mERROR:\x1b[0m [x] y: Broken; please report this issue on  https://github.com/yt-dlp"
     assert errors.clean_message(raw) == "[x] y: Broken"
+    bot = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for..."
+    assert errors.clean_message(bot) == "[youtube] x: Sign in to confirm you’re not a bot"
 
 
 # ── System ────────────────────────────────────────────────────────

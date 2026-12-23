@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from streamscoop import app, cli, config, ui
+from streamscoop import app, cli, config, media, ui
+from streamscoop.errors import ScoopError
 from streamscoop.jobs import Queue
 
 
@@ -80,3 +81,20 @@ def test_the_whole_app(run, site, monkeypatch, tmp_path):
     assert files == ["First [Clip] (1) [one-1] 144p.mp4"]
     assert "1 download  (1 video)" in out and "searching wat" in out and "Bye!" in out
     assert Queue().load() == []
+
+
+def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg):
+    seen = []
+
+    def look_up(link, cfg, whole):
+        seen.append(cfg["cookies_browser"])
+        if cfg["cookies_browser"] == "none":
+            raise ScoopError("Sign in to confirm your age")
+        return media.Found("t", [media.Item("u", "t")], False)
+    picks = iter(["browser", "firefox"])
+    monkeypatch.setattr(media, "look_up", look_up)
+    monkeypatch.setattr(app, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "pick", lambda *a, **k: next(picks))
+    assert len(app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True)) == 1
+    assert seen == ["none", "firefox"]
+    assert config.load()[0]["cookies_browser"] == "firefox"

@@ -12,7 +12,7 @@ from rich.text import Text
 from streamscoop import __version__, config, converter, history, media, system
 from streamscoop.colours import get_next_colour
 from streamscoop.engine import run_all
-from streamscoop.errors import ScoopError, explain
+from streamscoop.errors import COOKIES_HELP, ScoopError, explain
 from streamscoop.jobs import KINDS, Job, Queue, parse_clip, show_time
 from streamscoop.paths import clean_path
 from streamscoop.ui import (
@@ -60,9 +60,9 @@ def download(jobs: list[Job], cfg: dict) -> bool:
     return completed and not count["failed"]
 
 
-def look_up_all(links: list[str], cfg: dict, whole_playlist=None) -> list[tuple[str, media.Found]]:
+def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=False) -> list[tuple[str, media.Found]]:
     """Resolve links, reporting the bad ones without giving up on the rest."""
-    results = []
+    results, locked = [], []
     for link in links:
         whole = whole_playlist
         if whole is None:
@@ -76,7 +76,13 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None) -> list[tuple[
             with console.status(Text(f"Looking up {link[:70]}")):
                 results.append((link, media.look_up(link, cfg, whole)))
         except ScoopError as e:
-            bad(f"{link}: {e}", explain(str(e))[1])
+            category, hint = explain(str(e))
+            bad(f"{link}: {e}", hint)
+            if category in COOKIES_HELP:
+                locked.append(link)
+    if locked and offer_cookies and confirm("Set up cookies and try again? (🍪)"):
+        set_up_cookies(cfg)
+        results += look_up_all(locked, cfg, whole_playlist, offer_cookies)
     return results
 
 
@@ -215,7 +221,7 @@ def download_and_retry(jobs: list[Job], cfg: dict) -> None:
         failed = [j for j in jobs if j.status == "failed"]
         if not failed:
             return
-        if any(explain(j.error)[0] in ("login", "cookies") for j in failed) and confirm("Set up cookies now? (🍪)"):
+        if any(explain(j.error)[0] in COOKIES_HELP for j in failed) and confirm("Set up cookies now? (🍪)"):
             set_up_cookies(cfg)
         elif not confirm("Try the failed ones again?", default=False):
             say("They stay under Resume in the menu.", "dim")
@@ -249,7 +255,7 @@ def links_screen(links: list[str], cfg: dict) -> None:
         if not found:
             warn("That isn't a link.")
     items = []
-    for _, found in look_up_all(list(dict.fromkeys(links)), cfg):
+    for _, found in look_up_all(list(dict.fromkeys(links)), cfg, offer_cookies=True):
         items += choose_items(found)
     if items:
         start_downloads(items, cfg)
@@ -294,7 +300,7 @@ def search_screen(words: str, cfg: dict) -> None:
     chosen = pick("Results", options)
     if chosen:
         if not chosen.info:  # results are brief, so get the real qualities
-            looked_up = look_up_all([chosen.url], cfg, whole_playlist=False)
+            looked_up = look_up_all([chosen.url], cfg, whole_playlist=False, offer_cookies=True)
             if not looked_up:
                 return
             chosen = looked_up[0][1].items[0]
