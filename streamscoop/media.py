@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, quote_plus, urlparse
 import yt_dlp
 from yt_dlp.globals import supported_js_runtimes
 
+from streamscoop import cookies
 from streamscoop.config import parse_quality
 from streamscoop.errors import ScoopError, clean_message
 
@@ -94,7 +95,7 @@ def base_options(cfg: dict) -> dict:
         # downloads would otherwise overwrite the user's file under each other.
         options["cookiefile"] = io.StringIO(text)
     elif cfg["cookies_browser"] != "none":
-        options["cookiesfrombrowser"] = (cfg["cookies_browser"],)
+        options["cookiefile"] = io.StringIO(cookies.load(cfg["cookies_browser"]))
     return options
 
 

@@ -2,3 +2,4 @@ yt-dlp[default]
 rich>=13.7
 readchar>=4.0.6
 websockets>=15
+secretstorage; sys_platform == "linux"

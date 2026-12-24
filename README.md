@@ -83,13 +83,23 @@ check or DRM, and it doesn't try to get around those protections.
 ## When something doesn't work
 
 1. **Update yt-dlp**: `streamscoop --update`. Sites change constantly and this fixes most problems.
-2. **"Sign in to confirm..."** or private videos need your cookies (🍪). In Settings, pick the
-   browser you are logged in with (Firefox is the most reliable), or give it an exported `cookies.txt`.
-   Treat that file like a password. Turn off **Ask to configure cookies** in Settings to suppress setup prompts
-   and cookie-specific advice; login/access errors still appear, and you can still configure a browser or file there.
+2. **"Sign in to confirm..."** or private videos need your cookies (🍪). In Settings, open **Read cookies from browser**
+   and pick yours. It is tried out right away. See below if it can't be read, or use an exported `cookies.txt`.
+   Turn off **Ask to configure cookies** in Settings to suppress setup prompts and cookie-specific advice;
+   login/access errors still appear, and you can still configure a browser or file there.
 3. **Run `streamscoop --doctor`.**
 
 Settings, history and the queue live in `~/.stream_scoop`. Settings and history from v2 are imported automatically.
+
+### Cookies from Brave, Chrome and Edge
+
+On Windows these browsers lock and encrypt their cookies, so no other program can read them. Closing the browser doesn't
+help. Stream Scoop then offers a separate window of the same browser: log in to the site there once, close it, press
+Enter, and it works from then on. Your usual browser can stay open. Elsewhere, and with Firefox, the logins you already
+have are normally read directly.
+
+That window's profile is kept in `~/.stream_scoop/browsers`. Treat it, and any `cookies.txt`, like a password. Setting
+**Read cookies from browser** to `none` deletes it.
 
 ## Working on it
 
@@ -104,6 +114,8 @@ ruff check .
 | `app.py`, `cli.py` | The interactive app and the command line |
 | `ui.py`, `colours.py` | Prompts, the arrow-key picker, the live dashboard |
 | `media.py` | What a link contains: videos, qualities, subtitles |
+| `cookies.py` | Cookies from your browser, directly or through its own window |
+| `browser.py` | Finds and starts Brave, Chrome, Edge or Chromium |
 | `scanner.py` | The hidden browser, for sites yt-dlp doesn't know |
 | `jobs.py` | A download as data, its yt-dlp options, the saved queue |
 | `engine.py` | Runs jobs. The only place that downloads |

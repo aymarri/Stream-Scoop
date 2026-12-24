@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 import readchar
 
-from streamscoop import config, errors, history, media, system, ui
+from streamscoop import config, cookies, errors, history, media, system, ui
 from streamscoop.colours import get_next_colour
 from streamscoop.jobs import Job, Queue, build_options, parse_clip, parse_time
 
@@ -113,12 +113,13 @@ def test_real_subtitles_beat_automatic_ones():
 
 def test_every_setting_does_something(cfg, tmp_path, monkeypatch):
     """v2 had settings that nothing ever read. Changing any of these has to change the download."""
-    cookies = tmp_path / "c.txt"
-    cookies.write_text("")
+    cookies_file = tmp_path / "c.txt"
+    cookies_file.write_text("")
+    monkeypatch.setattr(cookies, "load", lambda browser: "# Netscape HTTP Cookie File\n")
     changed = {
         "folder": "/elsewhere", "filename": "%(id)s", "video_format": "mkv", "audio_language": "de",
         "embed_subs": False, "embed_thumbnail": False, "embed_metadata": False, "sponsorblock": "remove",
-        "fragments": 9, "rate_limit": "2M", "pause": 5, "proxy": "http://p", "cookies_file": str(cookies),
+        "fragments": 9, "rate_limit": "2M", "pause": 5, "proxy": "http://p", "cookies_file": str(cookies_file),
         "cookies_browser": "firefox", "archive": True,
     }
     # These choose jobs or run around them, and are covered by the app and download tests.
@@ -226,6 +227,8 @@ def test_old_text_logs_from_both_versions_are_imported(tmp_path):
     ("Sign in to confirm you’re not a bot", "bot"),
     ("This video is available to this channel's members only. Join to get access", "login"),
     ("unable to download video data: HTTP Error 403: Forbidden", "blocked"),
+    ("Couldn't read Brave's cookies: on Windows it keeps them locked, so that no other program can read them.",
+     "cookies"),
     ("HTTP Error 429: Too Many Requests", "rate"),
 ])
 def test_hints_name_the_real_cause(message, category):

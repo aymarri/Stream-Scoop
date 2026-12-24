@@ -1,6 +1,6 @@
 """The backup for sites yt-dlp doesn't know: open the page in a hidden browser and note what it plays.
 
-It uses the Edge or Chrome already installed, with a fresh empty profile: no logins, cookies or history. It looks
+It uses the Chrome, Edge or Brave already installed, with a fresh empty profile: no logins, cookies or history. It looks
 like the automated browser it is, and stops at logins and bot checks instead of working around them.
 """
 
@@ -9,11 +9,7 @@ import functools
 import hashlib
 import itertools
 import json
-import os
 import re
-import shutil
-import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -25,6 +21,7 @@ import yt_dlp
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
+from streamscoop.browser import find_browser, hidden, proxy_flag
 from streamscoop.errors import ScoopError
 from streamscoop.media import Found, Item, _flatten, extract
 
@@ -36,37 +33,8 @@ MOST = 12  # a page with more streams than this is mostly previews and adverts
 # ── The browser ───────────────────────────────────────────────────
 
 
-def find_browser() -> str:
-    """An installed Chromium-based browser, or ''. $STREAMSCOOP_BROWSER overrides the search."""
-    if chosen := os.environ.get("STREAMSCOOP_BROWSER"):
-        return chosen
-    if sys.platform == "win32":
-        roots = [os.environ.get(v) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
-        programs = ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe",
-                    "BraveSoftware/Brave-Browser/Application/brave.exe")
-        paths = [Path(root, program) for program in programs for root in roots if root]
-    elif sys.platform == "darwin":
-        names = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
-        paths = [Path(root, f"{n}.app/Contents/MacOS/{n}") for n in names
-                 for root in ("/Applications", Path.home() / "Applications")]
-    else:
-        names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge",
-                 "microsoft-edge-stable", "brave-browser")
-        return next((path for path in map(shutil.which, names) if path), "")
-    return next((str(path) for path in paths if path.is_file()), "")
-
-
 def browser_help() -> str:
     return "Scanning a page needs Edge, Chrome, Brave or Chromium, and none was found."
-
-
-def _proxy_flag(proxy: str) -> list[str]:
-    if not proxy:
-        return []
-    parts = urlparse(proxy if "://" in proxy else f"http://{proxy}")
-    if parts.username or parts.password:
-        raise ScoopError("Scanning can't use a proxy that needs a password.")
-    return [f"--proxy-server={parts.scheme.replace('socks5h', 'socks5')}://{parts.netloc}"]
 
 
 @contextlib.contextmanager
@@ -75,40 +43,10 @@ def _browser(cfg: dict) -> Iterator[str]:
     program = find_browser()
     if not program:
         raise ScoopError(browser_help())
-    with tempfile.TemporaryDirectory(prefix="streamscoop-", ignore_cleanup_errors=True) as profile:
-        command = [program, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}",
-                   "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
-                   # Without these, macOS and some Linux desktops may ask for the password to your keychain.
-                   "--use-mock-keychain", "--password-store=basic",
-                   "--mute-audio", "--block-new-web-contents", "--autoplay-policy=no-user-gesture-required",
-                   *_proxy_flag(cfg["proxy"]), "about:blank"]
-        log = Path(profile, "streamscoop.log")
-        try:
-            with log.open("wb") as output:
-                process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-        except OSError as e:
-            raise ScoopError(f"Couldn't start {program}: {e.strerror}") from None
-        try:
-            yield _address(process, log)
-        finally:
-            process.terminate()
-            try:
-                process.wait(5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-
-
-def _address(process: subprocess.Popen, log: Path) -> str:
-    """The browser announces it in its log once it is ready."""
-    deadline, text = time.monotonic() + 30, ""
-    while time.monotonic() < deadline and process.poll() is None:
-        text = log.read_text(encoding="utf-8", errors="replace")
-        if found := re.search(r"DevTools listening on (ws://\S+)\s", text):
-            return found[1]
-        time.sleep(0.05)
-    said = (log.read_text(encoding="utf-8", errors="replace").strip().splitlines() or ["it gave no reason"])[-1]
-    raise ScoopError(f"{Path(process.args[0]).stem} didn't start, so the page couldn't be scanned: {said[:300]}")
+    with tempfile.TemporaryDirectory(prefix="streamscoop-", ignore_cleanup_errors=True) as profile, \
+            hidden(program, Path(profile), "--disable-extensions", "--mute-audio", "--block-new-web-contents",
+                   "--autoplay-policy=no-user-gesture-required", *proxy_flag(cfg["proxy"])) as address:
+        yield address
 
 
 # ── What the page loads ───────────────────────────────────────────

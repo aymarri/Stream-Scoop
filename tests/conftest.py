@@ -85,6 +85,18 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
                 except OSError:
                     pass
                 return
+        if self.path == "/welcome.html":
+            self.send_response(200)
+            self.send_header("Set-Cookie", "member=yes; Max-Age=86400; Path=/; HttpOnly")
+            self.end_headers()
+            self.wfile.write(b"<title>Welcome</title>")
+            self.server.logged_in.set()
+            return
+        if self.path == "/members.html":
+            if "member=yes" not in self.headers.get("Cookie", ""):
+                self.send_error(403)
+                return
+            self.path = "/one.html"
         if self.path.startswith("/guarded/"):  # only for requests that come from the site's own page
             if "guarded.html" not in self.headers.get("Referer", ""):
                 self.send_error(403)
@@ -105,6 +117,7 @@ def site(tmp_path_factory):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Handler, directory=str(root)))
     server.stopping = threading.Event()
     server.daemon_threads = True
+    server.logged_in = _Handler.logged_in = threading.Event()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     (root / "framed.html").write_text(  # localhost and 127.0.0.1 count as different sites
         "<title>Framed</title><script>document.write('<ifr' + 'ame src=\""

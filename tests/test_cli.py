@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from streamscoop import app, cli, config, media, ui
+from streamscoop import app, cli, config, cookies, media, ui
 from streamscoop.errors import ScoopError
 from streamscoop.jobs import Job, Queue
 
@@ -95,6 +95,7 @@ def test_a_login_wall_offers_cookies_and_then_retries(monkeypatch, cfg, capsys):
     monkeypatch.setattr(media, "look_up", look_up)
     monkeypatch.setattr(app, "confirm", lambda *a, **k: True)
     monkeypatch.setattr(app, "pick", lambda *a, **k: next(picks))
+    monkeypatch.setattr(cookies, "read_directly", lambda browser: 5)
     assert len(app.look_up_all(["https://a.com/x"], cfg, offer_cookies=True)) == 1
     assert seen == ["none", "firefox"]
     assert config.load()[0]["cookies_browser"] == "firefox"

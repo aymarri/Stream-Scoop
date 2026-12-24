@@ -15,7 +15,8 @@ _HINTS = [
                "private video", "use --cookies"),
      "Needs an account. Add your cookies in Settings (a file, or read them from your browser)."),
     ("cookies", ("cookie",),
-     "Your cookies could not be used. Close the browser and retry, or export a fresh cookies.txt."),
+     "Pick your browser again under 'Read cookies from browser' in Settings: if it can't be read, you can log in "
+     "in a separate window instead. An exported cookies.txt works too."),
     ("drm", ("drm",), "This is DRM-protected, so it can't be downloaded."),
     ("rate", ("429", "too many requests", "rate-limit", "rate limit"),
      "The site is rate-limiting you. Wait a while, or set a pause between downloads in Settings."),
