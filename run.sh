@@ -22,7 +22,8 @@ if [ ! -x "$python" ]; then
 fi
 
 # Checks the packages themselves, so a failed install is simply retried next time.
-if ! "$python" -c 'import yt_dlp, rich, readchar, websockets' 2>/dev/null; then
+if ! "$python" -c 'import sys, yt_dlp, rich, readchar, websockets
+if sys.platform == "linux": import secretstorage' 2>/dev/null; then
     echo "Installing packages..."
     "$python" -m pip install --quiet --disable-pip-version-check -r "$here/requirements.txt"
 fi

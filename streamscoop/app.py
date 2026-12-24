@@ -9,7 +9,8 @@ from rich.progress import BarColumn, Progress, TextColumn
 from rich.table import Table
 from rich.text import Text
 
-from streamscoop import __version__, config, converter, history, media, scanner, system
+from streamscoop import __version__, config, converter, cookies, history, media, scanner, system
+from streamscoop.browser import PROGRAMS, find_browser
 from streamscoop.colours import get_next_colour
 from streamscoop.engine import run_all
 from streamscoop.errors import COOKIES_HELP, ScoopError, explain, worth_scanning
@@ -106,8 +107,8 @@ def look_up_all(links: list[str], cfg: dict, whole_playlist=None, offer_cookies=
     question = "Look for a video by opening the page in a hidden browser?"
     if unknown and (scan_unknown or (offer_cookies and confirm(question))):
         results += [found for link in unknown for found in scan(link, cfg)]
-    if locked and offer_cookies and cfg["ask_cookies"] and confirm("Set up cookies and try again? (🍪)"):
-        set_up_cookies(cfg)
+    if locked and offer_cookies and cfg["ask_cookies"] and confirm("Set up cookies and try again? (🍪)") \
+            and set_up_cookies(cfg, locked[0]):
         results += look_up_all(locked, cfg, whole_playlist, offer_cookies)
     return results
 
@@ -249,26 +250,83 @@ def download_and_retry(jobs: list[Job], cfg: dict) -> None:
             return
         if cfg["ask_cookies"] and any(explain(j.error)[0] in COOKIES_HELP for j in failed) \
                 and confirm("Set up cookies now? (🍪)"):
-            set_up_cookies(cfg)
+            set_up_cookies(cfg, next(j.url for j in failed if explain(j.error)[0] in COOKIES_HELP))
         elif not confirm("Try the failed ones again?", default=False):
             say("They stay under Resume in the menu.", "dim")
             return
         jobs = failed
 
 
-def set_up_cookies(cfg: dict) -> None:
+def set_up_cookies(cfg: dict, url: str = "") -> bool:
+    """Choose where cookies come from, and make sure it works. `url` is the page that needs them."""
     how = pick("Where are your cookies?", [
-        Option("Read them from my browser", "browser", "easiest; Firefox works best"),
+        Option("Read them from my browser", "browser", "uses the logins you already have"),
+        Option("Log in in a separate window", "window", "if the first doesn't work"),
         Option("I have a cookies.txt file", "file")])
     if how == "browser":
         browser = pick("Which browser are you logged in with?",
                        [Option(b.capitalize(), b) for b in config.BROWSERS if b != "none"])
-        if browser:
-            cfg["cookies_browser"], cfg["cookies_file"] = browser, ""
-    elif how == "file":
+        return bool(browser) and read_browser(cfg, browser, url)
+    if how == "window":
+        installed = [b for b in PROGRAMS if find_browser(b)]
+        if len(installed) < 2:  # with none at all, trying explains what is missing
+            return log_in_window(cfg, (installed or ["chrome"])[0], url)
+        browser = pick("Which browser?", [Option(b.capitalize(), b) for b in installed])
+        return bool(browser) and log_in_window(cfg, browser, url)
+    if how == "file":
         setting = config.BY_KEY["cookies_file"]
         cfg["cookies_file"] = ask_until("Path (you can drag the file here)", lambda t: config.parse(setting, t))
+        config.save(cfg)
+        return bool(cfg["cookies_file"])
+    return False
+
+
+def _use_browser(cfg: dict, browser: str, number: int) -> bool:
+    cfg["cookies_browser"], cfg["cookies_file"] = browser, ""  # the file would win otherwise
     config.save(cfg)
+    good(f"Read {number} cookies from {browser.capitalize()}.")
+    return True
+
+
+def use_no_browser(cfg: dict) -> None:
+    """Also forgets any logins in Stream Scoop's own window."""
+    if cfg["cookies_browser"] != "none":
+        cookies.forget(cfg["cookies_browser"])
+    cfg["cookies_browser"] = "none"
+    config.save(cfg)
+
+
+def read_browser(cfg: dict, browser: str, url: str = "") -> bool:
+    """Try the browser's own cookies right away, and offer the way around if they can't be read."""
+    if sys.platform == "darwin" and browser not in ("firefox", "safari"):
+        say("macOS may ask for your password to let it read them.", "dim")
+    try:
+        with console.status(f"Reading cookies from {browser.capitalize()}"):
+            number = cookies.read_directly(browser)
+    except ScoopError as e:
+        warn(str(e))
+        say("Instead, you can log in once in a separate window that Stream Scoop can read.", "dim")
+        return confirm("Open that window?") and log_in_window(cfg, browser, url)
+    return _use_browser(cfg, browser, number)
+
+
+def log_in_window(cfg: dict, browser: str, url: str = "") -> bool:
+    url = url if url.startswith(("http://", "https://")) else "https://www.youtube.com/"
+    try:
+        window = cookies.open_window(browser, url, cfg["proxy"])
+        try:
+            say("A new browser window is opening. It's separate from your usual one, so it starts logged out.")
+            say("Log in to the site there. If it asks, choose to stay logged in.")
+            ask("When you're done, close that window and press Enter here")
+        except BaseException:
+            cookies.browsers.close(window.process)
+            raise
+        with console.status("Getting the cookies"):
+            number = cookies.finish_window(window)
+    except ScoopError as e:
+        bad(str(e), "")
+        return False
+    return _use_browser(cfg, browser, number)
 
 
 # ── Screens ───────────────────────────────────────────────────────
@@ -469,6 +527,12 @@ def settings_screen(cfg: dict) -> None:
         last, setting = key, config.BY_KEY[key]
         if setting.kind == "bool":
             cfg[key] = not cfg[key]
+        elif key == "cookies_browser":
+            choice = pick(setting.label, [Option(c, c) for c in setting.choices], cfg[key])
+            if choice == "none":
+                use_no_browser(cfg)
+            elif choice:
+                read_browser(cfg, choice)
         elif setting.kind == "choice":
             cfg[key] = pick(setting.label, [Option(c, c) for c in setting.choices], cfg[key]) or cfg[key]
         else:
@@ -527,6 +591,13 @@ def doctor(cfg: dict) -> bool:
     good(f"JavaScript runtime: {', '.join(runtimes)}") if runtimes else warn(system.js_help())
     browser = scanner.find_browser()
     say(f"○ Browser for scanning unknown sites: {Path(browser).stem if browser else 'none found (optional)'}", "dim")
+    if cfg["cookies_file"] or cfg["cookies_browser"] != "none":
+        try:
+            media.base_options(cfg)
+            good(f"Cookies from {cfg['cookies_file'] or cfg['cookies_browser'].capitalize()}")
+        except ScoopError as e:
+            healthy = False
+            bad(str(e))
     say(f"○ aria2c: {'found' if system.has('aria2c') else 'not installed (optional)'}", "dim")
     try:
         folder = Path(cfg["folder"])

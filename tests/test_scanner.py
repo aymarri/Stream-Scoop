@@ -99,10 +99,10 @@ def test_what_counts_as_a_stream():
 
 
 def test_proxy(monkeypatch):
-    assert scanner._proxy_flag("socks5h://127.0.0.1:1080") == ["--proxy-server=socks5://127.0.0.1:1080"]
-    assert scanner._proxy_flag("") == []
+    assert scanner.proxy_flag("socks5h://127.0.0.1:1080") == ["--proxy-server=socks5://127.0.0.1:1080"]
+    assert scanner.proxy_flag("") == []
     with pytest.raises(ScoopError, match="password"):
-        scanner._proxy_flag("http://me:secret@proxy:80")
+        scanner.proxy_flag("http://me:secret@proxy:80")
 
 
 def test_no_browser(monkeypatch, cfg):
